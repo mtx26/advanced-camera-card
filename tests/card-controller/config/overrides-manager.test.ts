@@ -10,6 +10,26 @@ import { createMockTemplateRenderer } from '../../test-utils';
 describe('OverridesManager', () => {
   const templateManager = createMockTemplateRenderer();
 
+  it('should switch the microphone to half-duplex for a single camera', () => {
+    const config = createConfig({
+      overrides: [
+        {
+          conditions: [{ condition: 'camera' as const, cameras: ['camera.garage'] }],
+          set: { 'live.microphone.mode': 'half_duplex' },
+        },
+      ],
+    });
+    const stateManager = new ConditionStateManager();
+    const manager = new OverridesManager(vi.fn());
+    manager.set(stateManager, templateManager, config.overrides);
+
+    stateManager.setState({ camera: 'camera.office' });
+    expect(manager.getConfig(config).live.microphone.mode).toBe('full_duplex');
+
+    stateManager.setState({ camera: 'camera.garage' });
+    expect(manager.getConfig(config).live.microphone.mode).toBe('half_duplex');
+  });
+
   it('should add overrides', () => {
     const config = createConfig({
       overrides: [

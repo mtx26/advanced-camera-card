@@ -11,7 +11,10 @@ import { classMap } from 'lit/directives/class-map.js';
 
 import { dispatchActionExecutionRequest } from '../card-controller/actions/utils/execution-request.js';
 import type { MicrophoneState } from '../card-controller/types.js';
+import type { HalfDuplexStatus } from '../components-lib/live/half-duplex-controller.js';
+import { PushToTalkController } from '../components-lib/live/push-to-talk-controller.js';
 import type { ActionConfig } from '../config/schema/actions/types.js';
+import type { MicrophoneHalfDuplexConfig } from '../config/schema/live.js';
 import { localize } from '../localize/localize.js';
 import callControlsStyle from '../scss/call-controls.scss?inline';
 import {
@@ -24,6 +27,18 @@ import { hasPopOutAnimationEnded } from '../utils/animation.js';
 import { fireAdvancedCameraCardEvent } from '../utils/fire-advanced-camera-card-event.js';
 
 import './icon.js';
+
+// Present only in half-duplex microphone mode, where the overlay becomes a
+// talk button that is offered even before any call exists.
+export interface HalfDuplexCallControls {
+  type: MicrophoneHalfDuplexConfig['type'];
+  status: HalfDuplexStatus;
+
+  // Whether a call is open on this camera (opened by the first talk press).
+  callActive: boolean;
+}
+
+const HALF_DUPLEX_LOCALIZE_PREFIX = 'config.live.controls.call.half_duplex';
 
 /**
  * The on-screen overlay shown during a two-way audio call: a centered pill
@@ -56,6 +71,11 @@ export class AdvancedCameraCardCallControls extends LitElement {
   // The size, in pixels, of the control buttons.
   @property({ attribute: false })
   public buttonSize?: number;
+
+  @property({ attribute: false })
+  public halfDuplex?: HalfDuplexCallControls;
+
+  private _pushToTalk = new PushToTalkController(this);
 
   // True while the exit animation plays after `active` turns false.
   @state()
@@ -99,6 +119,12 @@ export class AdvancedCameraCardCallControls extends LitElement {
     if (this.active) {
       this._type = this.answered ? 'answered' : 'unanswered';
     }
+
+    this._pushToTalk.setOptions({
+      enabled: this.active && !!this.halfDuplex && this.answered,
+      type: this.halfDuplex?.type ?? 'momentary',
+      microphoneMuted: this.microphoneState?.muted ?? true,
+    });
   }
 
   protected render(): TemplateResult | void {
@@ -112,9 +138,11 @@ export class AdvancedCameraCardCallControls extends LitElement {
         @click=${(ev: Event) => stopEventFromActivatingCardWideActions(ev)}
         @animationend=${this._handleAnimationEnd}
       >
-        ${this._type === 'answered'
-          ? this._renderPostAnswerButtons()
-          : this._renderPreAnswerButtons()}
+        ${this._type === 'unanswered'
+          ? this._renderPreAnswerButtons()
+          : this.halfDuplex
+            ? this._renderHalfDuplexButtons(this.halfDuplex)
+            : this._renderPostAnswerButtons()}
       </div>
     </div>`;
   }
@@ -140,8 +168,6 @@ export class AdvancedCameraCardCallControls extends LitElement {
 
   private _renderPostAnswerButtons(): TemplateResult {
     const microphoneMuted = this.microphoneState?.muted ?? true;
-    const audioAvailable = this.muted !== undefined;
-    const audioMuted = this.muted ?? true;
 
     return html`
       <div class="buttons">
@@ -165,22 +191,132 @@ export class AdvancedCameraCardCallControls extends LitElement {
             ),
           },
         )}
-        ${this._renderButton(
-          audioMuted ? 'mdi:volume-off' : 'mdi:volume-high',
-          audioMuted
-            ? localize('config.live.controls.call.unmute_audio')
-            : localize('config.live.controls.call.mute_audio'),
-          {
-            disabled: !audioAvailable,
-            handler: () => fireAdvancedCameraCardEvent(this, 'call:mute-toggle'),
-          },
-        )}
+        ${this._renderAudioButton()}
       </div>
     `;
   }
 
+  private _renderHalfDuplexButtons(halfDuplex: HalfDuplexCallControls): TemplateResult {
+    const microphoneMuted = this.microphoneState?.muted ?? true;
+    const unavailable = !!this.microphoneState?.forbidden;
+    const { phase, remainingSeconds } = halfDuplex.status;
+
+    const idleText = localize(
+      `${HALF_DUPLEX_LOCALIZE_PREFIX}.${halfDuplex.type === 'toggle' ? 'press_to_talk' : 'hold_to_talk'}`,
+    );
+    const talkLabel = microphoneMuted
+      ? idleText
+      : localize(`${HALF_DUPLEX_LOCALIZE_PREFIX}.stop_talking`);
+    const statusText = this._getHalfDuplexStatusText(halfDuplex, idleText);
+
+    return html`
+      <div class="buttons">
+        ${halfDuplex.callActive
+          ? this._renderButton(
+              'mdi:phone-hangup',
+              localize('config.live.controls.call.end'),
+              { emphasis: 'negative', action: createCallEndAction() },
+            )
+          : ''}
+        <ha-icon-button
+          class=${classMap({ talk: true, talking: !microphoneMuted })}
+          .label=${talkLabel}
+          title=${talkLabel}
+          @pointerdown=${this._handleTalkPointerDown}
+          @pointerup=${this._handleTalkPointerEnd}
+          @pointercancel=${this._handleTalkPointerEnd}
+          @lostpointercapture=${this._handleTalkPointerEnd}
+          @contextmenu=${(ev: Event) => ev.preventDefault()}
+        >
+          <advanced-camera-card-icon
+            .icon=${{
+              icon: unavailable
+                ? 'mdi:microphone-message-off'
+                : microphoneMuted
+                  ? 'mdi:microphone-off'
+                  : 'mdi:microphone',
+            }}
+          ></advanced-camera-card-icon>
+        </ha-icon-button>
+        <span
+          class=${classMap({
+            status: true,
+            [phase]: true,
+            warning: phase === 'talking' && remainingSeconds !== null,
+          })}
+          role="status"
+          aria-live="polite"
+          >${statusText}</span
+        >
+        ${halfDuplex.callActive ? this._renderAudioButton() : ''}
+      </div>
+    `;
+  }
+
+  private _getHalfDuplexStatusText(
+    halfDuplex: HalfDuplexCallControls,
+    idleText: string,
+  ): string {
+    const { phase, remainingSeconds } = halfDuplex.status;
+
+    // Held, but the microphone is not live yet: the call is still opening.
+    if (this._pushToTalk.isPressed() && (this.microphoneState?.muted ?? true)) {
+      return localize(`${HALF_DUPLEX_LOCALIZE_PREFIX}.connecting`);
+    }
+    if (phase === 'talking' && remainingSeconds !== null) {
+      return localize(
+        `${HALF_DUPLEX_LOCALIZE_PREFIX}.talking_remaining`,
+        '{seconds}',
+        String(remainingSeconds),
+      );
+    }
+    if (phase === 'talking' || phase === 'switching') {
+      return localize(`${HALF_DUPLEX_LOCALIZE_PREFIX}.${phase}`);
+    }
+    return halfDuplex.callActive
+      ? localize(`${HALF_DUPLEX_LOCALIZE_PREFIX}.listening`)
+      : idleText;
+  }
+
+  private _handleTalkPointerDown = (ev: PointerEvent): void => {
+    // Only the primary button talks, and the press must not also start a
+    // carousel drag or a card-wide hold action.
+    if (ev.button !== 0) {
+      return;
+    }
+    ev.stopPropagation();
+    if (ev.currentTarget instanceof Element) {
+      // Keeps the release reported here even if the finger slides off.
+      ev.currentTarget.setPointerCapture?.(ev.pointerId);
+    }
+    this._pushToTalk.press();
+  };
+
+  private _handleTalkPointerEnd = (): void => {
+    this._pushToTalk.release();
+  };
+
+  private _renderAudioButton(): TemplateResult {
+    const audioAvailable = this.muted !== undefined;
+    const audioMuted = this.muted ?? true;
+    return this._renderButton(
+      audioMuted ? 'mdi:volume-off' : 'mdi:volume-high',
+      audioMuted
+        ? localize('config.live.controls.call.unmute_audio')
+        : localize('config.live.controls.call.mute_audio'),
+      {
+        disabled: !audioAvailable,
+        handler: () => fireAdvancedCameraCardEvent(this, 'call:mute-toggle'),
+      },
+    );
+  }
+
   private _handleKeyDown = (ev: KeyboardEvent): void => {
-    if (this.active && ev.key === 'Escape') {
+    if (
+      this.active &&
+      (!this.halfDuplex || this.halfDuplex.callActive) &&
+      ev.key === 'Escape'
+    ) {
       dispatchActionExecutionRequest(this, { actions: createCallEndAction() });
       ev.stopPropagation();
       ev.preventDefault();

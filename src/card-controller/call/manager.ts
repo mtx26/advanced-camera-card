@@ -303,6 +303,10 @@ export class CallManager {
 
     this._backchannel = backchannel;
 
+    // A half-duplex camera must receive no packets at all while the user is
+    // not talking, so the backchannel opens detached unless already unmuted.
+    await backchannel.setSending(this._shouldSendAudio());
+
     try {
       await backchannel.start(stream);
     } catch (error: unknown) {
@@ -320,6 +324,32 @@ export class CallManager {
       return false;
     }
     return true;
+  }
+
+  // Full-duplex sends continuously (a muted microphone sends silence). A
+  // half-duplex camera treats any received audio as the user talking, and
+  // cannot be heard meanwhile, so audio is sent only while unmuted.
+  private _shouldSendAudio(): boolean {
+    return (
+      this._api.getConfigManager().getConfig()?.live.microphone.mode !== 'half_duplex' ||
+      !this._api.getMicrophoneManager().isMuted()
+    );
+  }
+
+  private _syncBackchannelSending(): void {
+    const backchannel = this._backchannel;
+    const call = this._call;
+    if (!backchannel || !call) {
+      return;
+    }
+    backchannel.setSending(this._shouldSendAudio()).catch(() => {
+      if (this._backchannel === backchannel) {
+        this._notifyBackchannelError(
+          new BackchannelError('no_microphone'),
+          call.inbound,
+        );
+      }
+    });
   }
 
   private _closeBackchannel(): void {
@@ -449,6 +479,10 @@ export class CallManager {
       return;
     }
 
+    if (stateChange.change.microphone !== undefined) {
+      this._syncBackchannelSending();
+    }
+
     const viewRelevantChange =
       stateChange.change.view !== undefined ||
       stateChange.change.camera !== undefined ||
@@ -492,7 +526,14 @@ export class CallManager {
     const microphoneManager = this._api.getMicrophoneManager();
 
     if (!microphoneManager.isSupported()) {
-      this._notifyError('error.call_microphone_unsupported', { inbound });
+      // Browsers withhold the microphone from insecure pages entirely, which is
+      // by far the most common cause, and has a specific remedy.
+      this._notifyError(
+        window.isSecureContext
+          ? 'error.call_microphone_unsupported'
+          : 'error.call_microphone_insecure',
+        { inbound },
+      );
       return false;
     }
 

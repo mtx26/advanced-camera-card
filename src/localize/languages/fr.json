@@ -328,7 +328,27 @@
       "auto_play": "Lire automatiquement les caméras en direct",
       "auto_unmute": "Activer automatiquement le son des caméras en direct",
       "controls": {
-        "editor_label": "Contrôles en direct"
+        "editor_label": "Contrôles en direct",
+        "call": {
+          "answer": "Répondre à l'appel",
+          "end": "Terminer l'appel audio bidirectionnel",
+          "half_duplex": {
+            "connecting": "Connexion…",
+            "hold_to_talk": "Maintenir pour parler",
+            "listening": "Écoute",
+            "press_to_talk": "Appuyer pour parler",
+            "stop_talking": "Arrêter de parler",
+            "switching": "Bascule…",
+            "talking": "Parole",
+            "talking_remaining": "Parole · encore {seconds} s"
+          },
+          "mute_audio": "Couper le son",
+          "mute_microphone": "Couper le microphone",
+          "reject": "Refuser l'appel",
+          "start": "Démarrer l'appel audio bidirectionnel",
+          "unmute_audio": "Rétablir le son",
+          "unmute_microphone": "Activer le microphone"
+        }
       },
       "draggable": "La vue des caméras en direct peut être déplacée/glissée",
       "lazy_load": "Les caméras en direct sont chargeés en différé",
@@ -336,6 +356,22 @@
       "microphone": {
         "always_connected": "Toujours garder le microphone connecté",
         "editor_label": "Microphone",
+        "half_duplex": {
+          "editor_label": "Alternat",
+          "listen_delay_seconds": "Secondes après la parole avant le retour du son de la caméra",
+          "talk_limit_seconds": "Durée maximale de parole en secondes (0=illimitée)",
+          "talk_limit_warning_seconds": "Secondes avant la limite de parole pour afficher un compte à rebours",
+          "type": "Type de bouton de parole",
+          "types": {
+            "momentary": "Maintenir pour parler",
+            "toggle": "Appuyer pour commencer/arrêter de parler"
+          }
+        },
+        "mode": "Mode du microphone",
+        "modes": {
+          "full_duplex": "Duplex intégral (parler et écouter en même temps)",
+          "half_duplex": "Alternat (appuyer pour parler, caméra coupée pendant la parole)"
+        },
         "mute_after_microphone_mute_seconds": "Secondes après la mise en sourdine du microphone pour couper l'audio entrant"
       },
       "preload": "Précharger la vue en direct en arrière-plan",
@@ -590,6 +626,14 @@
   "error": {
     "awaiting_live": "En attente du flux en direct...",
     "awaiting_media": "En attente du chargement des médias",
+    "call_camera_unreachable": "La caméra n'a pas pu être jointe pour l'audio bidirectionnel.",
+    "call_invalid_target": "La caméra ou le flux demandé n'est pas disponible pour un appel.",
+    "call_microphone_failed": "Votre microphone n'a pas pu être connecté.",
+    "call_microphone_forbidden": "L'accès au microphone a été refusé pour cette page. Modifiez les autorisations du navigateur puis réessayez.",
+    "call_microphone_insecure": "Le microphone exige une connexion sécurisée (HTTPS). Ouvrez Home Assistant en https:// pour parler à la caméra.",
+    "call_microphone_unsupported": "L'accès au microphone n'est pas disponible dans ce navigateur (HTTPS requis, par exemple).",
+    "call_no_two_way_audio": "Cette caméra ne prend pas en charge l'audio bidirectionnel (pas de voie retour sur le flux).",
+    "call_unavailable_heading": "Audio bidirectionnel indisponible",
     "camera_initialization": "Échec de l'initialisation de la caméra",
     "camera_initialization_reolink": "Impossible d'initialiser la caméra Reolink",
     "could_not_create_elements": "Impossible de restituer les éléments de l'image",

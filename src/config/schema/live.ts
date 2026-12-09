@@ -29,11 +29,20 @@ const microphoneAudioProcessingDefault = {
   noise_suppression: 'auto' as const,
 };
 
+const microphoneHalfDuplexDefault = {
+  listen_delay_seconds: 1.5,
+  talk_limit_seconds: 60,
+  talk_limit_warning_seconds: 10,
+  type: 'momentary' as const,
+};
+
 const microphoneConfigDefault = {
   always_connected: false,
   audio_processing: { ...microphoneAudioProcessingDefault },
   auto_mute: [],
   auto_unmute: [],
+  half_duplex: { ...microphoneHalfDuplexDefault },
+  mode: 'full_duplex' as const,
   mute_after_microphone_mute_seconds: 60,
 };
 
@@ -53,6 +62,34 @@ const microphoneAudioProcessingSchema = z.object({
     microphoneAudioProcessingDefault.noise_suppression,
   ),
 });
+
+// Settings for cameras that cannot talk and listen at once (e.g. a camera that
+// silences its own microphone while it plays received audio).
+const microphoneHalfDuplexSchema = z.object({
+  // Seconds after the user stops talking before the camera audio is unmuted, to
+  // allow the camera time to switch back to listening.
+  listen_delay_seconds: z
+    .number()
+    .min(0)
+    .default(microphoneHalfDuplexDefault.listen_delay_seconds),
+
+  // Maximum continuous talk time before the microphone is automatically muted.
+  // `0` is unlimited.
+  talk_limit_seconds: z
+    .number()
+    .min(0)
+    .default(microphoneHalfDuplexDefault.talk_limit_seconds),
+
+  // Seconds before `talk_limit_seconds` at which a countdown is shown.
+  talk_limit_warning_seconds: z
+    .number()
+    .min(0)
+    .default(microphoneHalfDuplexDefault.talk_limit_warning_seconds),
+
+  // `momentary` talks while the button is held, `toggle` talks between presses.
+  type: z.enum(['momentary', 'toggle']).default(microphoneHalfDuplexDefault.type),
+});
+export type MicrophoneHalfDuplexConfig = z.infer<typeof microphoneHalfDuplexSchema>;
 
 const ringtoneConfigDefault = {
   type: 'chime' as const,
@@ -106,6 +143,8 @@ const microphoneConfigSchema = z
       .enum(MICROPHONE_UNMUTE_CONDITIONS)
       .array()
       .default(microphoneConfigDefault.auto_unmute),
+    half_duplex: microphoneHalfDuplexSchema.default(microphoneConfigDefault.half_duplex),
+    mode: z.enum(['full_duplex', 'half_duplex']).default(microphoneConfigDefault.mode),
     mute_after_microphone_mute_seconds: z
       .number()
       .min(0)

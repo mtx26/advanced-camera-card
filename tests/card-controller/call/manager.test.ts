@@ -28,7 +28,7 @@ import {
 } from '../../camera-manager/test-utils';
 import { createTriggerEvaluatorContext } from '../../condition-trigger/triggers/triggers/test-utils';
 import { createCameraConfig, createConfig } from '../../config/test-utils';
-import { createCardAPI, createHASS } from '../../test-utils';
+import { createCardAPI, createHASS, flushPromises } from '../../test-utils';
 import { createView } from '../../view/test-utils';
 
 // Replace Ringtone with a fresh `mock<Ringtone>()` per construction so each
@@ -2721,5 +2721,212 @@ describe('published phase transitions in condition state', () => {
     manager.uninitialize();
 
     expect(ended).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('half-duplex microphone mode', () => {
+  const HALF_DUPLEX = { live: { microphone: { mode: 'half_duplex' as const } } };
+
+  const createSendingBackchannel = (): Backchannel => {
+    const backchannel = mock<Backchannel>();
+    backchannel.setSending.mockResolvedValue();
+    backchannel.start.mockResolvedValue();
+    return backchannel;
+  };
+
+  const microphoneChange = (muted: boolean): ConditionStateChange => ({
+    old: {},
+    change: { microphone: { connected: true, muted, forbidden: false } },
+    new: { microphone: { connected: true, muted, forbidden: false } },
+  });
+
+  beforeEach(() => {
+    vi.mocked(createBackchannel).mockImplementation(() => createSendingBackchannel());
+  });
+
+  it('should open the backchannel sending nothing while the microphone is muted', async () => {
+    const api = createAPI({
+      view: createView({ camera: 'camera.office' }),
+      config: HALF_DUPLEX,
+    });
+    const manager = new CallManager(api);
+    manager.initialize();
+
+    expect(await manager.start()).toBe(true);
+
+    const backchannel = getBackchannel();
+    expect(backchannel.setSending).toHaveBeenCalledWith(false);
+    expect(vi.mocked(backchannel.setSending).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(backchannel.start).mock.invocationCallOrder[0],
+    );
+  });
+
+  it('should open the backchannel sending when the microphone is already unmuted', async () => {
+    const api = createAPI({
+      view: createView({ camera: 'camera.office' }),
+      config: HALF_DUPLEX,
+      microphoneMuted: false,
+    });
+    const manager = new CallManager(api);
+    manager.initialize();
+
+    expect(await manager.start()).toBe(true);
+
+    expect(getBackchannel().setSending).toHaveBeenCalledWith(true);
+  });
+
+  it('should send only while the microphone is unmuted', async () => {
+    const api = createAPI({
+      view: createView({ camera: 'camera.office' }),
+      config: HALF_DUPLEX,
+    });
+    const manager = new CallManager(api);
+    manager.initialize();
+    expect(await manager.start()).toBe(true);
+    const backchannel = getBackchannel();
+    const listener = getConditionStateListener(api);
+
+    vi.mocked(api.getMicrophoneManager().isMuted).mockReturnValue(false);
+    listener(microphoneChange(false));
+    expect(backchannel.setSending).toHaveBeenLastCalledWith(true);
+
+    vi.mocked(api.getMicrophoneManager().isMuted).mockReturnValue(true);
+    listener(microphoneChange(true));
+    expect(backchannel.setSending).toHaveBeenLastCalledWith(false);
+
+    // The connection itself is kept: no renegotiation between talks.
+    expect(backchannel.stop).not.toHaveBeenCalled();
+    expect(createBackchannel).toHaveBeenCalledTimes(1);
+  });
+
+  it('should ignore condition changes unrelated to the microphone', async () => {
+    const api = createAPI({
+      view: createView({ camera: 'camera.office' }),
+      config: HALF_DUPLEX,
+    });
+    const manager = new CallManager(api);
+    manager.initialize();
+    expect(await manager.start()).toBe(true);
+    const backchannel = getBackchannel();
+    vi.mocked(backchannel.setSending).mockClear();
+
+    getConditionStateListener(api)({
+      old: {},
+      change: { fullscreen: true },
+      new: { fullscreen: true },
+    });
+
+    expect(backchannel.setSending).not.toHaveBeenCalled();
+  });
+
+  it('should report a microphone that cannot be reattached', async () => {
+    const api = createAPI({
+      view: createView({ camera: 'camera.office' }),
+      config: HALF_DUPLEX,
+    });
+    const manager = new CallManager(api);
+    manager.initialize();
+    expect(await manager.start()).toBe(true);
+    const backchannel = getBackchannel();
+    vi.mocked(backchannel.setSending).mockRejectedValue(new Error('replace failed'));
+
+    vi.mocked(api.getMicrophoneManager().isMuted).mockReturnValue(false);
+    getConditionStateListener(api)(microphoneChange(false));
+    await flushPromises();
+
+    expect(api.getNotificationManager().setNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: { text: 'Your microphone could not be connected.' },
+      }),
+    );
+  });
+
+  it('should not report a reattach failure from a call that has since ended', async () => {
+    const api = createAPI({
+      view: createView({ camera: 'camera.office' }),
+      config: HALF_DUPLEX,
+    });
+    const manager = new CallManager(api);
+    manager.initialize();
+    expect(await manager.start()).toBe(true);
+    const backchannel = getBackchannel();
+    let rejectSending: (error: Error) => void = () => {};
+    vi.mocked(backchannel.setSending).mockReturnValue(
+      new Promise((_resolve, reject) => {
+        rejectSending = reject;
+      }),
+    );
+
+    getConditionStateListener(api)(microphoneChange(false));
+    manager.end();
+    vi.mocked(api.getNotificationManager().setNotification).mockClear();
+    rejectSending(new Error('closed'));
+    await flushPromises();
+
+    expect(api.getNotificationManager().setNotification).not.toHaveBeenCalled();
+  });
+
+  it('should keep sending continuously in the default full-duplex mode', async () => {
+    const api = createAPI({ view: createView({ camera: 'camera.office' }) });
+    const manager = new CallManager(api);
+    manager.initialize();
+    expect(await manager.start()).toBe(true);
+    const backchannel = getBackchannel();
+
+    getConditionStateListener(api)(microphoneChange(true));
+
+    expect(backchannel.setSending).not.toHaveBeenCalledWith(false);
+  });
+
+  it('should do nothing on a microphone change without a call', () => {
+    const api = createAPI({
+      view: createView({ camera: 'camera.office' }),
+      config: HALF_DUPLEX,
+    });
+    new CallManager(api).initialize();
+
+    getConditionStateListener(api)(microphoneChange(false));
+
+    expect(createBackchannel).not.toHaveBeenCalled();
+  });
+});
+
+describe('insecure pages', () => {
+  it('should explain that the microphone requires HTTPS', async () => {
+    vi.stubGlobal('isSecureContext', false);
+    const api = createAPI({
+      view: createView({ camera: 'camera.office' }),
+      microphoneSupported: false,
+    });
+
+    expect(await new CallManager(api).start()).toBe(false);
+
+    expect(api.getNotificationManager().setNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: {
+          text: expect.stringContaining('HTTPS'),
+        },
+      }),
+    );
+    vi.unstubAllGlobals();
+  });
+
+  it('should report an unsupported browser on a secure page', async () => {
+    vi.stubGlobal('isSecureContext', true);
+    const api = createAPI({
+      view: createView({ camera: 'camera.office' }),
+      microphoneSupported: false,
+    });
+
+    expect(await new CallManager(api).start()).toBe(false);
+
+    expect(api.getNotificationManager().setNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: {
+          text: 'Microphone access is not available in this browser (e.g. requires HTTPS).',
+        },
+      }),
+    );
+    vi.unstubAllGlobals();
   });
 });

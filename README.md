@@ -14,6 +14,17 @@
 
 Formerly known as: `Frigate Card`
 
+> [!NOTE]
+>
+> **Modified fork.** This is a modified version of
+> [dermotduffy/advanced-camera-card](https://github.com/dermotduffy/advanced-camera-card)
+> (MIT License, copyright (c) 2021 Dermot Duffy -- see [LICENSE](LICENSE)). It
+> adds a half-duplex (push-to-talk) microphone mode for cameras that cannot talk
+> and listen at the same time: see
+> [`live.microphone.mode`](docs/configuration/live.md#microphone) and
+> [Half-duplex cameras](docs/usage/2-way-audio.md#half-duplex-cameras). It is
+> otherwise unchanged and is not supported by the original author.
+
 A comprehensive camera card for Home Assistant.
 
 - Live viewing of multiple cameras.

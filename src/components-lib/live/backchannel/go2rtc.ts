@@ -59,6 +59,11 @@ export class Go2RTCBackchannel implements Backchannel {
 
   private _outboundTrack: MediaStreamTrack | null = null;
 
+  // Whether the outbound track is attached to the sender. A detached sender
+  // keeps the connection (and the camera's backchannel) open without emitting
+  // any packets, so a half-duplex camera is not held in talk mode by silence.
+  private _sending = true;
+
   // `start()` cannot determine its own outcome: the camera is only known to be
   // reachable once the peer connection reports `connected`, and go2rtc may
   // refuse in a message that arrives even later. Whichever handler learns the
@@ -121,8 +126,19 @@ export class Go2RTCBackchannel implements Backchannel {
     this._pc = pc;
 
     // This connection only sends audio.
-    this._transceiver = pc.addTransceiver(track, { direction: 'sendonly' });
+    const transceiver = pc.addTransceiver(track, { direction: 'sendonly' });
+    this._transceiver = transceiver;
     this._watchTrack(track);
+
+    // Detached before negotiation so not a single packet leaves while the
+    // user is not talking. The transceiver keeps its direction and codecs, so
+    // the offer still claims the camera's backchannel.
+    if (!this._sending) {
+      await transceiver.sender.replaceTrack(null);
+      if (!this._generation.isCurrent(generation)) {
+        throw new BackchannelError('abandoned');
+      }
+    }
 
     const channel = new SignalingChannel(
       convertToWebSocketURL(resolvedURL.url),
@@ -171,8 +187,26 @@ export class Go2RTCBackchannel implements Backchannel {
       throw new BackchannelError('no_microphone');
     }
 
-    await transceiver.sender.replaceTrack(track);
+    if (this._sending) {
+      await transceiver.sender.replaceTrack(track);
+    }
     this._watchTrack(track);
+  }
+
+  public async setSending(sending: boolean): Promise<void> {
+    if (this._sending === sending) {
+      return;
+    }
+    this._sending = sending;
+
+    // Before `start()` there is nothing to attach or detach: `_start` applies
+    // the flag. go2rtc tolerates a gap in packets -- its receiving track is
+    // created at negotiation and simply waits for the next packet.
+    const transceiver = this._transceiver;
+    if (!transceiver) {
+      return;
+    }
+    await transceiver.sender.replaceTrack(sending ? this._outboundTrack : null);
   }
 
   public stop(): void {

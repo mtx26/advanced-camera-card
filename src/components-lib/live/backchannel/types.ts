@@ -25,6 +25,11 @@ export interface Backchannel {
   // Swaps the microphone stream being carried, leaving the backchannel open.
   setStream(stream: MediaStream): Promise<void>;
 
+  // Whether microphone audio is sent (the default). When not, the backchannel
+  // stays open but sends no packets at all -- unlike a disabled track, which
+  // still sends silence. May be called before `start()`.
+  setSending(sending: boolean): Promise<void>;
+
   // Closes the backchannel, releasing the camera (the microphone itself belongs to
   // MicrophoneManager and is untouched).
   stop(): void;

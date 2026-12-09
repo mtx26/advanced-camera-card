@@ -477,6 +477,16 @@
           "editor_label": "Two-way audio call",
           "enabled": "Show on-screen call controls",
           "end": "End 2-way audio call",
+          "half_duplex": {
+            "connecting": "Connecting…",
+            "hold_to_talk": "Hold to talk",
+            "listening": "Listening",
+            "press_to_talk": "Press to talk",
+            "stop_talking": "Stop talking",
+            "switching": "Switching…",
+            "talking": "Talking",
+            "talking_remaining": "Talking · {seconds} s left"
+          },
           "lock": "Lock UI during an active call",
           "mute_audio": "Mute audio",
           "mute_microphone": "Mute microphone",
@@ -522,6 +532,22 @@
         "auto_mute": "Automatically mute the microphone",
         "auto_unmute": "Automatically unmute the microphone",
         "editor_label": "Microphone",
+        "half_duplex": {
+          "editor_label": "Half duplex",
+          "listen_delay_seconds": "Seconds after talking before the camera audio returns",
+          "talk_limit_seconds": "Maximum talk time in seconds (0=unlimited)",
+          "talk_limit_warning_seconds": "Seconds before the talk limit to show a countdown",
+          "type": "Talk button type",
+          "types": {
+            "momentary": "Hold to talk",
+            "toggle": "Press to start/stop talking"
+          }
+        },
+        "mode": "Microphone mode",
+        "modes": {
+          "full_duplex": "Full duplex (talk and listen at once)",
+          "half_duplex": "Half duplex (push-to-talk, camera muted while talking)"
+        },
         "mute_after_microphone_mute_seconds": "Seconds after microphone mute before muting inbound audio"
       },
       "preload": "Preload live view in the background",
@@ -839,6 +865,7 @@
     "call_invalid_target": "The requested camera or stream is not available to call.",
     "call_microphone_failed": "Your microphone could not be connected.",
     "call_microphone_forbidden": "Microphone access has been denied for this page. Update your browser permissions and try again.",
+    "call_microphone_insecure": "The microphone requires a secure (HTTPS) connection. Open Home Assistant over https:// to talk to the camera.",
     "call_microphone_unsupported": "Microphone access is not available in this browser (e.g. requires HTTPS).",
     "call_no_two_way_audio": "This camera does not support two-way audio.",
     "call_unavailable_heading": "Two-way audio unavailable",

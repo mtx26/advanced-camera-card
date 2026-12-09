@@ -313,6 +313,108 @@ describe('Go2RTCBackchannel', () => {
         backchannel.setStream(createStream().asMediaStream()),
       ).resolves.toBeUndefined();
     });
+
+    it('should keep a swapped stream detached while not sending', async () => {
+      const { backchannel, pc, websocket } = setup();
+      const started = backchannel.start(createStream().asMediaStream());
+      await connect(pc, websocket);
+      await started;
+      await backchannel.setSending(false);
+      const replaceTrack = pc.getMicrophoneTransceiver().sender.replaceTrack;
+      replaceTrack.mockClear();
+
+      const replacement = createStream();
+      await backchannel.setStream(replacement.asMediaStream());
+      expect(replaceTrack).not.toHaveBeenCalled();
+
+      await backchannel.setSending(true);
+      expect(replaceTrack).toHaveBeenCalledWith(replacement.getAudioTracks()[0]);
+    });
+  });
+
+  describe('setSending', () => {
+    it('should send by default', async () => {
+      const { backchannel, pc, websocket } = setup();
+      const started = backchannel.start(createStream().asMediaStream());
+      await connect(pc, websocket);
+      await started;
+
+      expect(pc.getMicrophoneTransceiver().sender.replaceTrack).not.toHaveBeenCalled();
+    });
+
+    it('should open detached when not sending, before any offer', async () => {
+      const { backchannel, pc, websocket } = setup();
+      await backchannel.setSending(false);
+
+      const started = backchannel.start(createStream().asMediaStream());
+      await connect(pc, websocket);
+      await started;
+
+      const transceiver = pc.getMicrophoneTransceiver();
+      expect(transceiver.direction).toBe('sendonly');
+      expect(transceiver.sender.replaceTrack).toHaveBeenCalledWith(null);
+      expect(transceiver.sender.replaceTrack.mock.invocationCallOrder[0]).toBeLessThan(
+        pc.createOffer.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('should detach and reattach the microphone without reconnecting', async () => {
+      const { backchannel, pc, websocket } = setup();
+      const stream = createStream();
+      const started = backchannel.start(stream.asMediaStream());
+      await connect(pc, websocket);
+      await started;
+      const replaceTrack = pc.getMicrophoneTransceiver().sender.replaceTrack;
+
+      await backchannel.setSending(false);
+      expect(replaceTrack).toHaveBeenLastCalledWith(null);
+
+      await backchannel.setSending(true);
+      expect(replaceTrack).toHaveBeenLastCalledWith(stream.getAudioTracks()[0]);
+
+      expect(replaceTrack).toHaveBeenCalledTimes(2);
+      expect(pc.close).not.toHaveBeenCalled();
+      expect(pc.createOffer).toHaveBeenCalledTimes(1);
+    });
+
+    it('should ignore a request that changes nothing', async () => {
+      const { backchannel, pc, websocket } = setup();
+      const started = backchannel.start(createStream().asMediaStream());
+      await connect(pc, websocket);
+      await started;
+
+      await backchannel.setSending(true);
+
+      expect(pc.getMicrophoneTransceiver().sender.replaceTrack).not.toHaveBeenCalled();
+    });
+
+    it('should abandon a start stopped while detaching', async () => {
+      const { backchannel, pc } = setup();
+      await backchannel.setSending(false);
+      let resolveDetach: () => void = () => {};
+      vi.spyOn(pc, 'addTransceiver').mockImplementation((track, init) => {
+        const transceiver = FakeRTCPeerConnection.prototype.addTransceiver.call(
+          pc,
+          track,
+          init,
+        );
+        transceiver.sender.replaceTrack.mockReturnValue(
+          new Promise<void>((resolve) => {
+            resolveDetach = resolve;
+          }),
+        );
+        return transceiver;
+      });
+
+      const started = backchannel.start(createStream().asMediaStream());
+      await flushPromises();
+      backchannel.stop();
+      resolveDetach();
+      await flushPromises();
+
+      await expect(started).rejects.toMatchObject({ reason: 'abandoned' });
+      expect(pc.createOffer).not.toHaveBeenCalled();
+    });
   });
 
   describe('stop', () => {
