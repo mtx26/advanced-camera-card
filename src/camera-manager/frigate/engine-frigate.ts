@@ -484,6 +484,25 @@ export class FrigateCameraManagerEngine
     return output;
   }
 
+  // The sub labels each Frigate camera excludes, by camera name. Cameras that
+  // share a Frigate camera exclude all their sub labels from it.
+  private _getExcludedSubLabels(
+    store: CameraManagerReadOnlyConfigStore,
+    cameraIDs: Set<string>,
+  ): Map<string, Set<string>> {
+    const output = new Map<string, Set<string>>();
+    for (const cameraID of cameraIDs) {
+      const cameraConfig = this._getQueryableCameraConfig(store, cameraID);
+      const cameraName = cameraConfig?.frigate.camera_name;
+      if (cameraName && cameraConfig.frigate.exclude_sub_labels?.length) {
+        const excluded = output.get(cameraName) ?? new Set<string>();
+        cameraConfig.frigate.exclude_sub_labels.forEach((label) => excluded.add(label));
+        output.set(cameraName, excluded);
+      }
+    }
+    return output;
+  }
+
   private _getFrigateCameraNamesForCameraIDs(
     store: CameraManagerReadOnlyConfigStore,
     cameraIDs: Set<string>,
@@ -515,12 +534,41 @@ export class FrigateCameraManagerEngine
       return null;
     }
 
-    const range = getTimeRangePastCursor(query);
-    if (!range) {
+    if (!getTimeRangePastCursor(query)) {
       return null;
     }
 
     const output: EventQueryResultsMap = new Map();
+
+    const fetchEventsPastCursor = async (
+      instanceID: string,
+      cameraIDs: Set<string>,
+      pageQuery: Limited<EventQuery>,
+    ): Promise<FrigateEvent[]> => {
+      const pageRange = getTimeRangePastCursor(pageQuery);
+      /* v8 ignore next: defensive guard, getEvents() checks the range of the
+         first page, and the next ones start past an event, which has a start
+         time -- @preserve */
+      if (!pageRange) {
+        return [];
+      }
+      const nativeQuery: NativeFrigateEventQuery = {
+        instance_id: instanceID,
+        cameras: Array.from(this._getFrigateCameraNamesForCameraIDs(store, cameraIDs)),
+        ...(pageQuery.what && { labels: Array.from(pageQuery.what) }),
+        ...(pageQuery.where && { zones: Array.from(pageQuery.where) }),
+        ...(pageQuery.tags && { sub_labels: Array.from(pageQuery.tags) }),
+        ...(pageRange.end && { before: getNativeBefore(pageRange.end) }),
+        ...(pageRange.start && { after: getNativeAfter(pageRange.start) }),
+        ...(pageQuery.hasClip && { has_clip: pageQuery.hasClip }),
+        ...(pageQuery.hasSnapshot && { has_snapshot: pageQuery.hasSnapshot }),
+        ...(pageQuery.favorite && { favorites: pageQuery.favorite }),
+        ...getNativeSort(pageQuery),
+      };
+      return await fetchMediaPastCursor(pageQuery, (limit) =>
+        getEvents(hass, { ...nativeQuery, limit: limit ?? QUERY_LIMIT_DEFAULT }),
+      );
+    };
 
     const processInstanceQuery = async (
       instanceID: string,
@@ -541,23 +589,36 @@ export class FrigateCameraManagerEngine
         return;
       }
 
-      const nativeQuery: NativeFrigateEventQuery = {
-        instance_id: instanceID,
-        cameras: Array.from(this._getFrigateCameraNamesForCameraIDs(store, cameraIDs)),
-        ...(query.what && { labels: Array.from(query.what) }),
-        ...(query.where && { zones: Array.from(query.where) }),
-        ...(query.tags && { sub_labels: Array.from(query.tags) }),
-        ...(range.end && { before: getNativeBefore(range.end) }),
-        ...(range.start && { after: getNativeAfter(range.start) }),
-        ...(query.hasClip && { has_clip: query.hasClip }),
-        ...(query.hasSnapshot && { has_snapshot: query.hasSnapshot }),
-        ...(query.favorite && { favorites: query.favorite }),
-        ...getNativeSort(query),
+      const excludedSubLabels = this._getExcludedSubLabels(store, cameraIDs);
+      const isShown = (event: FrigateEvent): boolean => {
+        const excluded = excludedSubLabels.get(event.camera);
+        return (
+          !excluded ||
+          !event.sub_label ||
+          !this._splitSubLabels(event.sub_label).some((label) => excluded.has(label))
+        );
       };
 
-      const events = await fetchMediaPastCursor(query, (limit) =>
-        getEvents(hass, { ...nativeQuery, limit: limit ?? QUERY_LIMIT_DEFAULT }),
-      );
+      const limit = query.limit ?? QUERY_LIMIT_DEFAULT;
+      const events: FrigateEvent[] = [];
+      let pageQuery: Limited<EventQuery> = instanceQuery;
+      while (true) {
+        const wanted = limit - events.length;
+        const fetched = await fetchEventsPastCursor(instanceID, cameraIDs, pageQuery);
+        events.push(...fetched.filter(isShown));
+
+        // Excluded events leave the results short: the events past them make up
+        // for them, so that a run of excluded events does not end the results.
+        const last = fetched.at(-1);
+        if (!last || fetched.length < wanted || events.length >= limit) {
+          break;
+        }
+        pageQuery = {
+          ...pageQuery,
+          limit: limit - events.length,
+          cursor: getEventOrReviewSortKey(last),
+        };
+      }
 
       const result: FrigateEventQueryResults = {
         type: QueryResultsType.Event,
