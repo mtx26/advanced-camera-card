@@ -150,7 +150,7 @@ const fetchMediaPastCursor = async <T extends FrigateEvent | FrigateReview>(
  */
 const fetchFilteredMediaPastCursor = async <
   T extends FrigateEvent | FrigateReview,
-  Q extends Limited<MediaQuery>,
+  Q extends Partial<LimitedDataQuery>,
 >(
   query: Q,
   fetch: (pageQuery: Q) => Promise<T[]>,
@@ -164,7 +164,12 @@ const fetchFilteredMediaPastCursor = async <
     const fetched = await fetch(pageQuery);
     output.push(...(await filter(fetched)));
 
-    const last = fetched.at(-1);
+    // Frigate does not always return media in the order asked (it ignores
+    // `sort` for reviews), so the next page starts past the furthest media.
+    const last = sortByKeyWithLimit(fetched, getEventOrReviewSortKey, {
+      order: pageQuery.order,
+      limit: fetched.length,
+    }).at(-1);
     if (!last || fetched.length < wanted || output.length >= limit) {
       return output;
     }
@@ -176,9 +181,12 @@ const fetchFilteredMediaPastCursor = async <
   }
 };
 
-// An event starts up to this long before its object becomes active, and so
-// before the review of that object starts: Frigate's longest pre-capture.
-const EVENT_PRE_CAPTURE_MAX_SECONDS = 60;
+// An event starts when Frigate first detects its object, which can be before
+// the object becomes active and its review starts (e.g. a parked car that
+// drives off). Looking further back for the events of reviews costs larger
+// requests, so the card looks this far back, and keeps the reviews of events
+// it cannot find.
+const REVIEW_EVENT_LOOKBACK_SECONDS = 60;
 
 // Frigate returns the newest media by default, so only an oldest-first query
 // sends the `sort` parameter. Every other request then still works with a
@@ -552,8 +560,9 @@ export class FrigateCameraManagerEngine
   // Frigate matches a review when any of its events has one of the labels of
   // the query and any has one of its zones, and cannot exclude sub labels. On
   // the cameras that exclude sub labels, keep only the reviews with an event
-  // that matches the query and is not excluded. An event that cannot be found
-  // (e.g. it started before the events looked up) keeps its review.
+  // that matches the query and is not excluded, or with a sound that matches
+  // the query. An event that cannot be found (e.g. it started before the
+  // events looked up) keeps its review.
   private async _getShownReviews(
     hass: HomeAssistant,
     instanceID: string,
@@ -568,23 +577,37 @@ export class FrigateCameraManagerEngine
       return reviews;
     }
 
-    // A single request for the events of every review checked.
-    const endTimes = checked.flatMap((review) => review.end_time ?? []);
-    const events = await getEvents(hass, {
-      instance_id: instanceID,
-      cameras: [...new Set(checked.map((review) => review.camera))],
-      after: getNativeAfter(
-        fromUnixTime(
-          Math.min(...checked.map((review) => review.start_time)) -
-            EVENT_PRE_CAPTURE_MAX_SECONDS,
-        ),
+    // The events of every review checked, in a single request unless there are
+    // more than a response holds. A failed request fails the reviews, rather
+    // than show those that are excluded.
+    const ids = new Set(checked.flatMap((review) => review.data.detections));
+    const cameras = [...new Set(checked.map((review) => review.camera))];
+    const after = getNativeAfter(
+      fromUnixTime(
+        Math.min(...checked.map((review) => review.start_time)) -
+          REVIEW_EVENT_LOOKBACK_SECONDS,
       ),
-      // A review in progress has events up to now.
-      ...(endTimes.length === checked.length && {
-        before: getNativeBefore(fromUnixTime(Math.max(...endTimes))),
-      }),
-      limit: QUERY_LIMIT_DEFAULT,
-    });
+    );
+    const endTimes = checked.flatMap((review) => review.end_time ?? []);
+    // A review in progress has events up to now.
+    const end =
+      endTimes.length === checked.length ? fromUnixTime(Math.max(...endTimes)) : null;
+    const lookup: Partial<LimitedDataQuery> = { limit: ids.size };
+    const events = await fetchFilteredMediaPastCursor(
+      lookup,
+      (pageQuery) =>
+        fetchMediaPastCursor(pageQuery, () => {
+          const before = pageQuery.cursor?.startTime ?? end;
+          return getEvents(hass, {
+            instance_id: instanceID,
+            cameras,
+            after,
+            ...(before && { before: getNativeBefore(before) }),
+            limit: QUERY_LIMIT_DEFAULT,
+          });
+        }),
+      (fetched) => fetched.filter((event) => ids.has(event.id)),
+    );
     const eventsByID = new Map(events.map((event) => [event.id, event]));
 
     const isShown = (review: FrigateReview): boolean => {
@@ -592,6 +615,10 @@ export class FrigateCameraManagerEngine
       return (
         !excluded ||
         !review.data.detections?.length ||
+        // Frigate lists the sounds of a review apart from the objects.
+        !!review.data.audio?.some(
+          (audio) => !query.what?.size || query.what.has(audio),
+        ) ||
         review.data.detections.some((id) => {
           const event = eventsByID.get(id);
           return (
