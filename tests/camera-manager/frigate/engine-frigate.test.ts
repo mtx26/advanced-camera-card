@@ -3053,6 +3053,40 @@ describe('FrigateCameraManagerEngine', () => {
       expect(result).toBeNull();
     });
 
+    it('should not show excluded sub labels in the title of an event', () => {
+      const config = createCameraConfig({
+        frigate: {
+          camera_name: 'camera-1',
+          client_id: 'client-1',
+          exclude_sub_labels: ['false_positive'],
+        },
+      });
+      const event = createFrigateEvent({ camera: 'camera-1', sub_label: 'john' });
+
+      const result = createEngine().generateMediaFromEvents(
+        createHASS(),
+        createStore([{ cameraID: 'camera-1', config }]),
+        {
+          type: QueryType.Event,
+          source: QuerySource.Camera,
+          cameraIDs: new Set(['camera-1']),
+        },
+        {
+          type: QueryResultsType.Event,
+          engine: Engine.Frigate,
+          instanceID: 'client-1',
+          events: [event],
+        } as FrigateEventQueryResults,
+      );
+
+      // An event shown has no excluded sub label, and its title has none.
+      assert(result?.length === 1);
+      expect(result[0].getTitle()).toMatch(/\[\d+s, Person 84%\]$/);
+      expect(result[0]).toBeInstanceOf(FrigateEventViewMedia);
+      assert(result[0] instanceof FrigateEventViewMedia);
+      expect(result[0].getTags()).toEqual(['john']);
+    });
+
     it('should generate clip media from events', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
@@ -3560,6 +3594,76 @@ describe('FrigateCameraManagerEngine', () => {
   });
 
   describe('generateMediaFromReviews', () => {
+    describe('with sub labels to exclude', () => {
+      const generateTitle = (
+        sub_labels: string[],
+        excluded?: string[],
+        objects = ['person'],
+      ): string | null => {
+        const store = createStore([
+          {
+            cameraID: 'camera-1',
+            config: createCameraConfig({
+              frigate: {
+                camera_name: 'camera-1',
+                client_id: 'client-1',
+                ...(excluded && { exclude_sub_labels: excluded }),
+              },
+            }),
+          },
+        ]);
+        const media = createEngine().generateMediaFromReviews(
+          createHASS(),
+          store,
+          {
+            type: QueryType.Review,
+            source: QuerySource.Camera,
+            cameraIDs: new Set(['camera-1']),
+          },
+          {
+            type: QueryResultsType.Review,
+            engine: Engine.Frigate,
+            instanceID: 'client-1',
+            reviews: [
+              createFrigateReview({
+                camera: 'camera-1',
+                data: { objects, sub_labels, zones: [], audio: [] },
+              }),
+            ],
+          } as FrigateReviewQueryResults,
+        );
+        assert(media?.length === 1);
+        return media[0].getTitle();
+      };
+      const excluded = ['false_positive', 'fausse alerte'];
+
+      // Frigate keeps in a review every sub label its objects have had.
+      it.each([
+        ['an object since cleared', ['false_positive'], ['person'], 'Person'],
+        [
+          'objects excluded beside one that is not',
+          ['fausse alerte'],
+          ['person'],
+          'Person',
+        ],
+        [
+          'another sub label',
+          ['false_positive', 'john'],
+          ['person', 'car'],
+          'Person, Car: John',
+        ],
+      ])(
+        'should leave the excluded sub labels out of the title, with %s',
+        (_name, sub_labels, objects, title) => {
+          expect(generateTitle(sub_labels, excluded, objects)).toBe(title);
+        },
+      );
+
+      it('should show every sub label in the title without exclusion', () => {
+        expect(generateTitle(['false_positive'])).toBe('Person: False Positive');
+      });
+    });
+
     it('should return null for non-frigate results', () => {
       const result = createEngine().generateMediaFromReviews(
         createHASS(),

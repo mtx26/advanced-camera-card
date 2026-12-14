@@ -161,12 +161,14 @@ export class FrigateReviewViewMedia extends ViewMedia implements ReviewViewMedia
     contentID: string,
     thumbnail: string | null,
     playbackStartTime: Date,
+    excludedSubLabels?: string[],
   ) {
     super(ViewMediaType.Review, { cameraID });
     this._review = review;
     this._contentID = contentID;
     this._thumbnail = thumbnail;
-    this._title = this._review.data.metadata?.title ?? getReviewTitle(review);
+    this._title =
+      this._review.data.metadata?.title ?? getReviewTitle(review, excludedSubLabels);
     this._playbackStartTime = playbackStartTime;
   }
 
@@ -298,6 +300,7 @@ export class FrigateViewMediaFactory {
       ),
       getReviewThumbnailURL(cameraConfig.frigate.client_id, review),
       getReviewPlaybackStartTime(review, timeZone),
+      cameraConfig.frigate.exclude_sub_labels,
     );
   }
 }
