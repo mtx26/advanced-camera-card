@@ -1184,6 +1184,13 @@ export class FrigateCameraManagerEngine
       return null;
     }
 
+    // The sub labels the reviews were filtered with, by Frigate camera.
+    const excludedSubLabels = this._getExcludedSubLabels(
+      store,
+      this._buildInstanceToCameraIDMapFromQuery(store, query.cameraIDs).get(
+        results.instanceID,
+      ) ?? new Set(),
+    );
     const output: ViewMedia[] = [];
     for (const review of results.reviews) {
       const cameraID = this._getCameraIDMatch(
@@ -1204,6 +1211,7 @@ export class FrigateCameraManagerEngine
         review,
         cameraConfig,
         hass.config.time_zone,
+        excludedSubLabels.get(review.camera),
       );
       if (media) {
         output.push(media);

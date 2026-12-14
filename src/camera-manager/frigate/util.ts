@@ -131,7 +131,7 @@ export const getRecordingID = (
  */
 export const getReviewTitle = (
   review: FrigateReview,
-  excludedSubLabels: string[] = [],
+  excludedSubLabels?: Set<string>,
 ): string => {
   // Frigate flags Frigate+ verified detections by suffixing the object label
   // with `-verified`. The user-meaningful identification (e.g. species) lives
@@ -143,7 +143,7 @@ export const getReviewTitle = (
         .join(', ')
     : '';
   const subLabels = (review.data.sub_labels ?? [])
-    .filter((s) => !excludedSubLabels.includes(s))
+    .filter((s) => !excludedSubLabels?.has(s))
     .map((s) => prettifyTitle(s))
     .join(', ');
 

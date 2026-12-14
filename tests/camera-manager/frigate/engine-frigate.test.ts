@@ -3640,11 +3640,19 @@ describe('FrigateCameraManagerEngine', () => {
       // Frigate keeps in a review every sub label its objects have had.
       it.each([
         ['an object since cleared', ['false_positive'], ['person'], 'Person'],
+        ['a sub label only some objects have', ['fausse alerte'], ['person'], 'Person'],
         [
-          'objects excluded beside one that is not',
-          ['fausse alerte'],
+          'a sub label excluded beside one that is not',
+          ['fausse alerte', 'john'],
           ['person'],
-          'Person',
+          'Person: John',
+        ],
+        // As for events, a sub label must match exactly to be excluded.
+        [
+          'a sub label in another case',
+          ['False_Positive'],
+          ['person'],
+          'Person: False Positive',
         ],
         [
           'another sub label',
@@ -3662,6 +3670,53 @@ describe('FrigateCameraManagerEngine', () => {
       it('should show every sub label in the title without exclusion', () => {
         expect(generateTitle(['false_positive'])).toBe('Person: False Positive');
       });
+
+      it.each([
+        ['first', ['card-excluding', 'card-not-excluding']],
+        ['last', ['card-not-excluding', 'card-excluding']],
+      ])(
+        'should leave out what any card of the Frigate camera excludes, listed %s',
+        (_name, cardIDs) => {
+          const store = createStore(
+            cardIDs.map((cameraID) => ({
+              cameraID,
+              config: createCameraConfig({
+                frigate: {
+                  camera_name: 'camera-1',
+                  client_id: 'client-1',
+                  ...(cameraID === 'card-excluding' && {
+                    exclude_sub_labels: ['false alarm'],
+                  }),
+                },
+              }),
+            })),
+          );
+          const media = createEngine().generateMediaFromReviews(
+            createHASS(),
+            store,
+            {
+              type: QueryType.Review,
+              source: QuerySource.Camera,
+              cameraIDs: new Set(cardIDs),
+            },
+            {
+              type: QueryResultsType.Review,
+              engine: Engine.Frigate,
+              instanceID: 'client-1',
+              reviews: [
+                createFrigateReview({
+                  camera: 'camera-1',
+                  data: { objects: ['person'], sub_labels: ['false alarm'] },
+                }),
+              ],
+            } as FrigateReviewQueryResults,
+          );
+
+          // The reviews were filtered with what every card excludes.
+          assert(media?.length === 1);
+          expect(media[0].getTitle()).toBe('Person');
+        },
+      );
     });
 
     it('should return null for non-frigate results', () => {
