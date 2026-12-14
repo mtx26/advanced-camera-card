@@ -164,6 +164,8 @@ export const CARD_SEVERITY_MAP = {
 
 // Review data schema (only fields we need for display)
 const frigateReviewDataSchema = z.object({
+  // The ids of the events (tracked objects) of the review.
+  detections: z.string().array().optional(),
   objects: z.string().array().optional(),
 
   // Frigate adds sub_labels for non-attribute identifications (e.g. Frigate+
