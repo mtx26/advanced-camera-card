@@ -126,8 +126,13 @@ export const getRecordingID = (
 /**
  * Given a review generate a title.
  * @param review The Frigate review item.
+ * @param excludedSubLabels Sub labels to leave out: Frigate keeps in a review
+ * every sub label its objects have had, even one since removed.
  */
-export const getReviewTitle = (review: FrigateReview): string => {
+export const getReviewTitle = (
+  review: FrigateReview,
+  excludedSubLabels?: Set<string>,
+): string => {
   // Frigate flags Frigate+ verified detections by suffixing the object label
   // with `-verified`. The user-meaningful identification (e.g. species) lives
   // in `sub_labels` instead, so strip the suffix and surface sub_labels as a
@@ -137,9 +142,10 @@ export const getReviewTitle = (review: FrigateReview): string => {
         .map((o) => prettifyTitle(o.replace(/-verified$/, '')))
         .join(', ')
     : '';
-  const subLabels = review.data.sub_labels?.length
-    ? review.data.sub_labels.map((s) => prettifyTitle(s)).join(', ')
-    : '';
+  const subLabels = (review.data.sub_labels ?? [])
+    .filter((s) => !excludedSubLabels?.has(s))
+    .map((s) => prettifyTitle(s))
+    .join(', ');
 
   if (objects && subLabels) {
     return `${objects}: ${subLabels}`;
