@@ -1,4 +1,4 @@
-import { add, fromUnixTime } from 'date-fns';
+import { add, fromUnixTime, min } from 'date-fns';
 import { isEqual, throttle, uniqWith } from 'lodash-es';
 
 import type { HASSManagerReadonlyInterface } from '../../card-controller/hass/types';
@@ -1043,9 +1043,17 @@ export class FrigateCameraManagerEngine
         before: Math.floor(query.end.getTime() / 1000),
       };
 
+      const requestTime = new Date();
       const segments = await getRecordingSegments(hass, request);
 
-      this._recordingSegmentsCache.add(cameraID, range, segments);
+      // Only cache up to the request: later segments are still to be recorded,
+      // and a cached range would hide them (e.g. from a later seek into the
+      // current hour).
+      this._recordingSegmentsCache.add(
+        cameraID,
+        { start: range.start, end: min([range.end, requestTime]) },
+        segments,
+      );
 
       output.set(query, <FrigateRecordingSegmentsQueryResults>{
         type: QueryResultsType.RecordingSegments,

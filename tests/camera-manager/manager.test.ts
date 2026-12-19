@@ -1,3 +1,4 @@
+import { add } from 'date-fns';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
@@ -1769,6 +1770,46 @@ describe('CameraManager', () => {
         media,
         middleTime,
       );
+    });
+
+    describe('media in progress', () => {
+      it('should seek up to now', async () => {
+        const api = createCardAPI();
+        const engine = mock<CameraManagerEngine>();
+        vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());
+        const manager = createCameraManager(api, engine);
+
+        await manager.initializeCamerasFromConfig();
+        engine.getMediaSeekTime.mockResolvedValue(42);
+
+        const media = new TestViewMedia({
+          cameraID: 'id',
+          startTime: startTime,
+          endTime: null,
+          inProgress: true,
+        });
+        expect(await manager.getMediaSeekTime(media, middleTime)).toBe(42);
+      });
+
+      it('should not seek beyond now', async () => {
+        const api = createCardAPI();
+        const engine = mock<CameraManagerEngine>();
+        vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());
+        const manager = createCameraManager(api, engine);
+
+        await manager.initializeCamerasFromConfig();
+        engine.getMediaSeekTime.mockResolvedValue(42);
+
+        const media = new TestViewMedia({
+          cameraID: 'id',
+          startTime: startTime,
+          endTime: null,
+          inProgress: true,
+        });
+        expect(
+          await manager.getMediaSeekTime(media, add(new Date(), { hours: 1 })),
+        ).toBeNull();
+      });
     });
 
     it('should handle null return value', async () => {

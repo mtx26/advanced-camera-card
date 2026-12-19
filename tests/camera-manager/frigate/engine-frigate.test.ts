@@ -4040,6 +4040,71 @@ describe('FrigateCameraManagerEngine', () => {
       expect(seekTime).toBe(15 * 60 - 5);
     });
 
+    describe('in the current hour', () => {
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('should seek a review that started after an earlier seek', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+
+        const config = createCameraConfig({
+          frigate: { camera_name: 'camera-1', client_id: 'client-1' },
+        });
+        const store = createStore([{ cameraID: 'camera-1', config }]);
+        const hass = createHASS();
+        hass.config.time_zone = 'UTC';
+        const engine = createEngine();
+
+        const createSegment = (start: string, end: string) => ({
+          start_time: new Date(start).getTime() / 1000,
+          end_time: new Date(end).getTime() / 1000,
+          id: start,
+        });
+        const createReviewInProgress = (start: Date) =>
+          new TestViewMedia({
+            mediaType: ViewMediaType.Review,
+            cameraID: 'camera-1',
+            startTime: start,
+            endTime: null,
+            inProgress: true,
+          });
+
+        vi.setSystemTime(new Date('2026-03-14T20:20:00Z'));
+        vi.mocked(getRecordingSegments).mockResolvedValue([
+          createSegment('2026-03-14T20:00:00Z', '2026-03-14T20:10:00Z'),
+          createSegment('2026-03-14T20:10:00Z', '2026-03-14T20:20:00Z'),
+        ]);
+        const firstStart = new Date('2026-03-14T20:15:00Z');
+        expect(
+          await engine.getMediaSeekTime(
+            hass,
+            store,
+            createReviewInProgress(firstStart),
+            firstStart,
+          ),
+        ).toBe(15 * 60);
+
+        // The recording has grown since the first seek.
+        vi.setSystemTime(new Date('2026-03-14T20:40:00Z'));
+        vi.mocked(getRecordingSegments).mockResolvedValue([
+          createSegment('2026-03-14T20:00:00Z', '2026-03-14T20:10:00Z'),
+          createSegment('2026-03-14T20:10:00Z', '2026-03-14T20:20:00Z'),
+          createSegment('2026-03-14T20:20:00Z', '2026-03-14T20:30:00Z'),
+          createSegment('2026-03-14T20:30:00Z', '2026-03-14T20:40:00Z'),
+        ]);
+        const secondStart = new Date('2026-03-14T20:35:00Z');
+        expect(
+          await engine.getMediaSeekTime(
+            hass,
+            store,
+            createReviewInProgress(secondStart),
+            secondStart,
+          ),
+        ).toBe(35 * 60);
+      });
+    });
+
     it("should seek a Frigate event clip from five seconds before the event's start", async () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
