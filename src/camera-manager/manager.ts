@@ -654,7 +654,9 @@ export class CameraManager {
 
   public async getMediaSeekTime(media: ViewMedia, target: Date): Promise<number | null> {
     const startTime = media.getPlaybackStartTime();
-    const endTime = media.getEndTime();
+    // Media in progress (e.g. a Frigate review) has no end time yet, but can
+    // still be seeked up to now.
+    const endTime = media.getUsableEndTime();
     const engine = this._store.getEngineForMedia(media);
     const hass = this._api.getHASSManager().getHASS();
 
