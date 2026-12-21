@@ -147,6 +147,20 @@ describe('FrigateEventViewMedia', () => {
     expect(media.getDescription()).toBe('A person walking');
   });
 
+  it('should get the description of a JSON description', () => {
+    const event = createFrigateEvent({
+      data: { description: '{"person": true, "description": "A person walking"}' },
+    });
+    const media = new FrigateEventViewMedia(
+      ViewMediaType.Clip,
+      'camera',
+      event,
+      'content_id',
+      'thumbnail',
+    );
+    expect(media.getDescription()).toBe('A person walking');
+  });
+
   it('should get null description when absent', () => {
     const event = createFrigateEvent();
     const media = new FrigateEventViewMedia(
@@ -566,6 +580,34 @@ describe('FrigateReviewViewMedia', () => {
     expect(media.getDescription()).toBe('Short summary text');
   });
 
+  it('should get description from its events when no metadata', () => {
+    const media = new FrigateReviewViewMedia(
+      'camera',
+      createFrigateReview({ data: { objects: [], zones: [] } }),
+      'content_id',
+      'thumb',
+      new Date(),
+      undefined,
+      'A person walking',
+    );
+    expect(media.getDescription()).toBe('A person walking');
+  });
+
+  it('should prefer the description from metadata to that of its events', () => {
+    const media = new FrigateReviewViewMedia(
+      'camera',
+      createFrigateReview({
+        data: { objects: [], zones: [], metadata: { shortSummary: 'Short summary' } },
+      }),
+      'content_id',
+      'thumb',
+      new Date(),
+      undefined,
+      'A person walking',
+    );
+    expect(media.getDescription()).toBe('Short summary');
+  });
+
   it('should get null description when no metadata', () => {
     const review = createFrigateReview({
       data: { objects: [], zones: [] },
@@ -868,6 +910,18 @@ describe('FrigateViewMediaFactory', () => {
         'America/New_York',
       );
       expect(media).toBeInstanceOf(FrigateReviewViewMedia);
+    });
+
+    it('should create review view media with the description of its events', () => {
+      const media = FrigateViewMediaFactory.createReviewViewMedia(
+        'camera',
+        createFrigateReview({ data: { objects: [], zones: [] } }),
+        createCameraConfig({ frigate: { client_id: 'client', camera_name: 'front' } }),
+        'America/New_York',
+        undefined,
+        'A person walking',
+      );
+      expect(media?.getDescription()).toBe('A person walking');
     });
 
     it('should return null when no camera_name', () => {

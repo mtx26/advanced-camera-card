@@ -4,6 +4,7 @@ import { mock } from 'vitest-mock-extended';
 
 import {
   getEventClipPlaybackStartTime,
+  getEventDescription,
   getEventMediaContentID,
   getEventThumbnailURL,
   getEventTitle,
@@ -29,6 +30,33 @@ import {
 // 24-hour times.
 beforeEach(() => {
   stubDateTimeLocale({ language: 'es', time_format: '24' });
+});
+
+describe('getEventDescription', () => {
+  it.each([
+    ['plain text', 'A person walks to the door.', 'A person walks to the door.'],
+    ['padded plain text', '  A person waves.\n', 'A person waves.'],
+    [
+      'JSON with a description',
+      '{"person": true, "delivery": false, "description": " A courier leaves a parcel. "}',
+      'A courier leaves a parcel.',
+    ],
+    ['JSON with an empty description', '{"person": false, "description": " "}', null],
+    ['JSON without a description', '{"person": true}', null],
+    ['JSON that is not an object', '["A person"]', null],
+    ['JSON cut short', '{"person": true, "description": "A per', null],
+    ['JSON in a code block', '```json\n{"description": "A person"}\n```', null],
+    ['blank text', '  ', null],
+  ])('should describe an event with %s', (_name, description, expected) => {
+    expect(getEventDescription(createFrigateEvent({ data: { description } }))).toBe(
+      expected,
+    );
+  });
+
+  it('should not describe an event without a description', () => {
+    expect(getEventDescription(createFrigateEvent())).toBeNull();
+    expect(getEventDescription(createFrigateEvent({ data: {} }))).toBeNull();
+  });
 });
 
 describe('getEventTitle', () => {

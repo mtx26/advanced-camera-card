@@ -12,6 +12,7 @@ import {
 import type { FrigateEvent, FrigateRecording, FrigateReview } from './types';
 import {
   getEventClipPlaybackStartTime,
+  getEventDescription,
   getEventMediaContentID,
   getEventThumbnailURL,
   getEventTitle,
@@ -76,7 +77,7 @@ export class FrigateEventViewMedia extends ViewMedia implements EventViewMedia {
     return getEventTitle(this._event);
   }
   public getDescription(): string | null {
-    return this._event.data?.description ?? null;
+    return getEventDescription(this._event);
   }
   public getThumbnail(): string | null {
     return this._thumbnail;
@@ -154,6 +155,7 @@ export class FrigateReviewViewMedia extends ViewMedia implements ReviewViewMedia
   private _thumbnail: string | null;
   private _title: string;
   private _playbackStartTime: Date;
+  private _description: string | null;
 
   constructor(
     cameraID: string,
@@ -162,6 +164,7 @@ export class FrigateReviewViewMedia extends ViewMedia implements ReviewViewMedia
     thumbnail: string | null,
     playbackStartTime: Date,
     excludedSubLabels?: Set<string>,
+    description?: string,
   ) {
     super(ViewMediaType.Review, { cameraID });
     this._review = review;
@@ -170,6 +173,7 @@ export class FrigateReviewViewMedia extends ViewMedia implements ReviewViewMedia
     this._title =
       this._review.data.metadata?.title ?? getReviewTitle(review, excludedSubLabels);
     this._playbackStartTime = playbackStartTime;
+    this._description = description ?? null;
   }
 
   public getID(): string {
@@ -197,7 +201,7 @@ export class FrigateReviewViewMedia extends ViewMedia implements ReviewViewMedia
     return (
       this._review.data.metadata?.scene ??
       this._review.data.metadata?.shortSummary ??
-      null
+      this._description
     );
   }
   public getThumbnail(): string | null {
@@ -285,6 +289,7 @@ export class FrigateViewMediaFactory {
     cameraConfig: CameraConfig,
     timeZone: string,
     excludedSubLabels?: Set<string>,
+    description?: string,
   ): FrigateReviewViewMedia | null {
     if (!cameraConfig.frigate.client_id || !cameraConfig.frigate.camera_name) {
       return null;
@@ -302,6 +307,7 @@ export class FrigateViewMediaFactory {
       getReviewThumbnailURL(cameraConfig.frigate.client_id, review),
       getReviewPlaybackStartTime(review, timeZone),
       excludedSubLabels,
+      description,
     );
   }
 }
