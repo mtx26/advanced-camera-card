@@ -1,4 +1,5 @@
 import { fromUnixTime, subSeconds } from 'date-fns';
+import { z } from 'zod';
 
 import type { CameraConfig } from '../../config/schema/cameras';
 import type { Severity } from '../../severity';
@@ -23,6 +24,27 @@ const FRIGATE_PLAYBACK_PADDING_SECONDS = 5;
  */
 export const getEventClipPlaybackStartTime = (event: FrigateEvent): Date =>
   fromUnixTime(Math.floor(event.start_time - FRIGATE_PLAYBACK_PADDING_SECONDS));
+
+// A GenAI prompt can ask Frigate for JSON that holds the sentence to show.
+const genAIDescriptionSchema = z.object({ description: z.string() });
+
+/**
+ * Get the GenAI description of an event: the `description` of a JSON
+ * description, or the text of any other. Never raw JSON.
+ */
+export const getEventDescription = (event: FrigateEvent): string | null => {
+  const text = event.data?.description?.trim();
+  if (!text) {
+    return null;
+  }
+  try {
+    const parsed = genAIDescriptionSchema.safeParse(JSON.parse(text));
+    return parsed.success ? parsed.data.description.trim() || null : null;
+  } catch {
+    // Not JSON: a sentence, unless it is JSON cut short or in a code block.
+    return /^[[{`]/.test(text) ? null : text;
+  }
+};
 
 /**
  * Given an event generate a title.

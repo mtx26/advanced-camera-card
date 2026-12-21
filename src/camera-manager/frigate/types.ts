@@ -213,4 +213,8 @@ export interface FrigateReviewQueryResults extends ReviewQueryResults {
   engine: Engine.Frigate;
   instanceID: string;
   reviews: FrigateReview[];
+
+  // The GenAI description of each review whose events the card looked up, by
+  // review id.
+  descriptions?: Map<string, string>;
 }

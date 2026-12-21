@@ -2170,6 +2170,67 @@ describe('FrigateCameraManagerEngine', () => {
         expect(getEvents).not.toHaveBeenCalled();
       });
 
+      describe('should describe a review', () => {
+        const getDescriptions = async (
+          engine = createEngine(),
+        ): Promise<(string | null)[] | null> => {
+          const store = createExcludingStore();
+          const query: Limited<ReviewQuery> = {
+            type: QueryType.Review,
+            source: QuerySource.Camera,
+            cameraIDs: new Set(['camera-1', 'camera-2']),
+            what: new Set(['person']),
+          };
+          const results = await engine.getReviews(createHASS(), store, query);
+          const result = results ? [...results.values()][0] : null;
+          assert(result);
+          return (
+            engine
+              .generateMediaFromReviews(createHASS(), store, query, result)
+              ?.map((media) => media.getDescription()) ?? null
+          );
+        };
+
+        it('with the first description of the events that show it', async () => {
+          const events = [
+            createEvent('excluded', {
+              sub_label: 'false_positive',
+              data: { description: '{"description": "Nobody"}' },
+            }),
+            createEvent('car', { label: 'car', data: { description: 'A car' } }),
+            createEvent('undescribed'),
+            createEvent('described', {
+              data: { description: '{"person": true, "description": "A courier"}' },
+            }),
+            createEvent('later', { data: { description: 'A neighbour' } }),
+          ];
+          const otherCamera = createFrigateReview({
+            id: 'other-camera',
+            camera: 'camera-2',
+            start_time: reviewStart - 3000,
+            end_time: reviewStart - 2900,
+            data: { objects: ['person'], detections: ['unknown'] },
+          });
+          fakeFrigate(
+            [createReview('review', [createEvent('missing'), ...events]), otherCamera],
+            events,
+          );
+
+          // A camera that excludes nothing has no events looked up.
+          expect(await getDescriptions()).toEqual(['A courier', null]);
+        });
+
+        it('from the reviews it keeps', async () => {
+          const events = [createEvent('event', { data: { description: 'A courier' } })];
+          fakeFrigate([createReview('review', events)], events);
+          const engine = createEngine();
+
+          expect(await getDescriptions(engine)).toEqual(['A courier']);
+          expect(await getDescriptions(engine)).toEqual(['A courier']);
+          expect(getEvents).toHaveBeenCalledTimes(1);
+        });
+      });
+
       it('should keep a mixed review with an object that is not excluded', async () => {
         const events = [
           ...nineEvents('false_positive'),

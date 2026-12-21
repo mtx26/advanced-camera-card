@@ -91,7 +91,7 @@ import {
   type FrigateReviewQueryResults,
   type FrigateReviewSeverity,
 } from './types';
-import { getRecordingID } from './util';
+import { getEventDescription, getRecordingID } from './util';
 import { FrigateEventWatcher, FrigateReviewWatcher } from './watcher';
 
 const EVENT_REQUEST_CACHE_MAX_AGE_SECONDS = 60;
@@ -562,13 +562,15 @@ export class FrigateCameraManagerEngine
   // the cameras that exclude sub labels, keep only the reviews with an event
   // that matches the query and is not excluded, or with a sound that matches
   // the query. An event that cannot be found (e.g. it started before the
-  // events looked up) keeps its review.
+  // events looked up) keeps its review. A shown review is described by the
+  // first of these events that has a GenAI description.
   private async _getShownReviews(
     hass: HomeAssistant,
     instanceID: string,
     query: Limited<ReviewQuery>,
     reviews: FrigateReview[],
     excludedSubLabels: Map<string, Set<string>>,
+    descriptions: Map<string, string>,
   ): Promise<FrigateReview[]> {
     const checked = reviews.filter(
       (review) => excludedSubLabels.has(review.camera) && review.data.detections?.length,
@@ -610,6 +612,11 @@ export class FrigateCameraManagerEngine
     );
     const eventsByID = new Map(events.map((event) => [event.id, event]));
 
+    const showsReview = (review: FrigateReview, event: FrigateEvent): boolean =>
+      (!query.what?.size || query.what.has(event.label)) &&
+      (!query.where?.size || event.zones.some((zone) => query.where?.has(zone))) &&
+      !this._hasExcludedSubLabel(event, excludedSubLabels.get(review.camera));
+
     const isShown = (review: FrigateReview): boolean => {
       const excluded = excludedSubLabels.get(review.camera);
       return (
@@ -621,17 +628,26 @@ export class FrigateCameraManagerEngine
         ) ||
         review.data.detections.some((id) => {
           const event = eventsByID.get(id);
-          return (
-            event?.camera !== review.camera ||
-            ((!query.what?.size || query.what.has(event.label)) &&
-              (!query.where?.size ||
-                event.zones.some((zone) => query.where?.has(zone))) &&
-              !this._hasExcludedSubLabel(event, excluded))
-          );
+          return event?.camera !== review.camera || showsReview(review, event);
         })
       );
     };
-    return reviews.filter(isShown);
+
+    const shown = reviews.filter(isShown);
+    for (const review of shown) {
+      const description = review.data.detections
+        ?.map((id) => eventsByID.get(id))
+        .map((event) =>
+          event?.camera === review.camera && showsReview(review, event)
+            ? getEventDescription(event)
+            : null,
+        )
+        .find((text) => text);
+      if (description) {
+        descriptions.set(review.id, description);
+      }
+    }
+    return shown;
   }
 
   private _getFrigateCameraNamesForCameraIDs(
@@ -839,6 +855,7 @@ export class FrigateCameraManagerEngine
 
       const severities = query.severity?.size ? Array.from(query.severity) : [undefined];
       const excludedSubLabels = this._getExcludedSubLabels(store, cameraIDs);
+      const descriptions = new Map<string, string>();
 
       // Frigate only supports querying for a single severity, so we generate
       // multiple queries and combine the results.
@@ -852,7 +869,14 @@ export class FrigateCameraManagerEngine
             (pageQuery) =>
               fetchReviewsPastCursor(instanceID, cameraIDs, pageQuery, frigateSeverity),
             (fetched) =>
-              this._getShownReviews(hass, instanceID, query, fetched, excludedSubLabels),
+              this._getShownReviews(
+                hass,
+                instanceID,
+                query,
+                fetched,
+                excludedSubLabels,
+                descriptions,
+              ),
           ),
         );
 
@@ -861,6 +885,7 @@ export class FrigateCameraManagerEngine
         engine: Engine.Frigate,
         instanceID: instanceID,
         reviews: (await Promise.all(reviewPromises)).flat(),
+        descriptions,
         expiry: add(new Date(), { seconds: REVIEW_REQUEST_CACHE_MAX_AGE_SECONDS }),
         cached: false,
       };
@@ -1220,6 +1245,7 @@ export class FrigateCameraManagerEngine
         cameraConfig,
         hass.config.time_zone,
         excludedSubLabels.get(review.camera),
+        results.descriptions?.get(review.id),
       );
       if (media) {
         output.push(media);
