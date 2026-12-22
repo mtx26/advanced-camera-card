@@ -96,8 +96,8 @@ class ActionHandler extends HTMLElement implements ActionHandlerInterface {
     element: ActionHandlerElement,
     options?: AdvancedCameraCardActionHandlerOptions,
   ): void {
-    if (element.actionHandlerOptions) {
-      // Reset the options on an existing actionHandler.
+    // Bound already, even if without options: only the options change.
+    if ('actionHandlerOptions' in element) {
       element.actionHandlerOptions = options;
       return;
     }

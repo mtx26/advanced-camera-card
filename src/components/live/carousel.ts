@@ -42,6 +42,7 @@ import {
   createGeneralAction,
   stopEventFromActivatingCardWideActions,
 } from '../../utils/action.js';
+import { isShownAsCall } from '../../utils/call.js';
 import type { CarouselSelected } from '../../utils/embla/carousel-controller.js';
 import { getTextDirection } from '../../utils/text-direction.js';
 import { getStreamCameraID } from '../../view/substream.js';
@@ -432,7 +433,9 @@ export class AdvancedCameraCardLiveCarousel extends LitElement {
       .controlConfig=${this.liveConfig?.controls.next_previous}
       .label=${neighbor?.metadata?.title ?? ''}
       .icon=${neighbor?.metadata?.icon}
-      .autoHideState=${resolveAutoHideState(!!this.call)}
+      .autoHideState=${resolveAutoHideState(
+        isShownAsCall(this.call ?? null, this.liveConfig?.microphone ?? null),
+      )}
       ?disabled=${!neighbor}
       ?locked=${!!this.locked}
       @click=${(ev: Event) => {

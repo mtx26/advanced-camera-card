@@ -181,10 +181,11 @@ live:
     mode: half_duplex
 ```
 
-The call overlay then becomes a talk button, shown on the selected camera as
-soon as it supports 2-way audio -- no need to start a call first:
+The call overlay then becomes a single talk button, with the talk status in it,
+shown on the selected camera as soon as it supports 2-way audio -- no need to
+start a call first, and no end-call or volume button:
 
-- **Hold** the talk button to talk, and release it to stop. The first press opens the call,
+- **Hold** the talk button (anywhere on it) to talk, and release it to stop. The first press opens the call,
   which may take a moment (and the browser may ask for microphone permission);
   the overlay shows _Connecting…_ meanwhile. The call then stays open, so later
   presses are instant.
@@ -202,12 +203,13 @@ soon as it supports 2-way audio -- no need to start a call first:
   default) at a time. A countdown appears for the last 10 seconds, and the
   microphone is muted automatically at the limit -- release and press again to
   carry on.
-- End the call with the red button (or `Escape`) to free the camera and release
-  the microphone. Navigating away from the camera ends it too.
-- While the call is open the card is locked as for any call (see
-  [`live.controls.call.lock`](../configuration/live.md?id=call)), so swiping to
-  another camera needs the call to be ended first. Set `lock: false` to allow
-  it: moving to another camera then simply ends the call.
+- The call ends, freeing the camera and releasing the microphone, when you move
+  to another camera or leave the view (or press `Escape`). During the call the
+  card stays as it was: it is not locked, whatever
+  [`live.controls.call.lock`](../configuration/live.md?id=call) says, and the
+  menu, status bar and next/previous controls are not hidden by their `call`
+  [`auto_hide`](../configuration/menu.md) condition. Mute the camera with the
+  menu's `mute` button.
 - Prefer a press-to-start, press-to-stop button? Set
   [`half_duplex.type: toggle`](../configuration/live.md?id=half_duplex).
 

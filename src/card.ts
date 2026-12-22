@@ -65,6 +65,7 @@ import cardStyle from './scss/card.scss?inline';
 import type { MediaLoadedInfoEventDetail } from './types.js';
 import { hasAction } from './utils/action.js';
 import { getReleaseVersion } from './utils/build-info.js';
+import { isShownAsCall } from './utils/call.js';
 import type { Diagnostics } from './utils/diagnostics.js';
 
 // ***************************************************************************
@@ -292,7 +293,12 @@ export class AdvancedCameraCard extends LitElement {
   }
 
   protected _getAutoHideState(): AutoHideState {
-    return resolveAutoHideState(this._controller.getCallManager().isActive());
+    return resolveAutoHideState(
+      isShownAsCall(
+        this._controller.getCallManager().getCall(),
+        this._config?.live.microphone ?? null,
+      ),
+    );
   }
 
   protected _renderMenu(slot?: string): TemplateResult | void {
