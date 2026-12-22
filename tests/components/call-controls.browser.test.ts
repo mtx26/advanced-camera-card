@@ -254,6 +254,31 @@ describe('AdvancedCameraCardCallControls', () => {
       expect(talk.offsetHeight).toBe(panel.clientHeight);
     });
 
+    // A button that shrank under a held mouse would leave it outside, which ends
+    // the press.
+    it('should keep its width whatever the status', async () => {
+      const controls = await mount({ halfDuplex: createHalfDuplex(false) });
+      const width = getTalkButton(controls).offsetWidth;
+
+      const statuses: [boolean, HalfDuplexCallControls['status']][] = [
+        [true, { phase: 'listening', remainingSeconds: null }],
+        [false, { phase: 'listening', remainingSeconds: null }],
+        [false, { phase: 'talking', remainingSeconds: null }],
+        [false, { phase: 'talking', remainingSeconds: 10 }],
+        [false, { phase: 'talking', remainingSeconds: 1 }],
+        [false, { phase: 'switching', remainingSeconds: null }],
+      ];
+      const widths: number[] = [];
+      for (const [connecting, status] of statuses) {
+        controls.connecting = connecting;
+        controls.halfDuplex = { ...createHalfDuplex(true), status };
+        await controls.updateComplete;
+        widths.push(getTalkButton(controls).offsetWidth);
+      }
+
+      expect(widths).toEqual(statuses.map(() => width));
+    });
+
     it('should talk while any part of the talk button is held', async () => {
       const controls = await mount({ halfDuplex: createHalfDuplex(false) });
       const actions: unknown[] = [];
