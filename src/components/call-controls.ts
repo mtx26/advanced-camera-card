@@ -247,12 +247,35 @@ export class AdvancedCameraCardCallControls extends LitElement {
           <advanced-camera-card-icon
             .icon=${{ icon: config?.icon ?? 'mdi:microphone' }}
           ></advanced-camera-card-icon>
-          <span id="talk-status"
-            >${this._getHalfDuplexStatusText(halfDuplex, label)}</span
-          >
+          <div class="status">
+            <span id="talk-status"
+              >${this._getHalfDuplexStatusText(halfDuplex, label)}</span
+            >
+            ${this._getHalfDuplexStatusTexts(label).map(
+              (text) => html`<span aria-hidden="true">${text}</span>`,
+            )}
+          </div>
         </div>
       </div>
     `;
+  }
+
+  // Every text the talk button may show, to size it for the longest one: a
+  // button that shrank under a held mouse would leave it outside, which ends the
+  // talk.
+  private _getHalfDuplexStatusTexts(label: string): string[] {
+    return [
+      label,
+      localize('config.live.controls.call.half_duplex.connecting'),
+      localize('config.live.controls.call.half_duplex.listening'),
+      localize('config.live.controls.call.half_duplex.switching'),
+      localize('config.live.controls.call.half_duplex.talking'),
+      localize(
+        'config.live.controls.call.half_duplex.talking_remaining',
+        '{seconds}',
+        '00',
+      ),
+    ];
   }
 
   private _getHalfDuplexStatusText(

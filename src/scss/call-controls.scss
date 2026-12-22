@@ -104,3 +104,17 @@ ha-icon-button {
     color: var(--advanced-camera-card-call-controls-negative-color);
   }
 }
+
+// The texts share one cell, which takes the width of the longest: only the
+// current one is visible.
+.panel.talk .status {
+  display: grid;
+
+  > span {
+    grid-area: 1 / 1;
+  }
+
+  > [aria-hidden] {
+    visibility: hidden;
+  }
+}
