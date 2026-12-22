@@ -76,11 +76,29 @@ ha-icon-button {
   }
 }
 
-// The half-duplex talk status.
-.buttons > span {
-  padding-inline: 4px;
-  white-space: nowrap;
+// The half-duplex talk button fills the whole pill, so that a press anywhere
+// on it talks.
+.panel.talk {
+  padding: 0;
+}
+
+.panel.talk [role='button'] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: calc(var(--advanced-camera-card-call-controls-button-size) + 10px);
+  padding-inline: 14px 18px;
+  border-radius: var(--advanced-camera-card-button-border-radius);
   color: var(--advanced-camera-card-button-color);
+  white-space: nowrap;
+  cursor: pointer;
+
+  // Holding the button must neither scroll the page (which would cancel the
+  // press, and so the talk), nor select its text or open the touch callout.
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 
   &.talking {
     color: var(--advanced-camera-card-call-controls-negative-color);

@@ -46,7 +46,7 @@ live:
 
 ### `call`
 
-Configures the on-screen controls shown during a [two-way audio](../usage/2-way-audio.md) call. The overlay appears whenever a call is in progress and offers buttons to answer calls (for inbound), end calls, mute/unmute the microphone and mute/unmute the inbound audio. In [`half_duplex`](#half_duplex) microphone mode the overlay is also shown on a two-way audio camera before any call, as a talk button with a status label (_Listening_, _Talking_, _Switching…_).
+Configures the on-screen controls shown during a [two-way audio](../usage/2-way-audio.md) call. The overlay appears whenever a call is in progress and offers buttons to answer calls (for inbound), end calls, mute/unmute the microphone and mute/unmute the inbound audio. In [`half_duplex`](#half_duplex) microphone mode, once a call is answered (and on a two-way audio camera before any call), the overlay is instead a single talk button with the talk status in it (_Listening_, _Talking_, _Switching…_), with no end or mute button.
 
 ```yaml
 live:
@@ -60,7 +60,7 @@ live:
 | `button_size`                | `40`    | The size of the call control buttons in pixels. Must be &gt;= `20`.                                                                                                                                                                                                                                                                                                                                 |
 | `buttons`                    |         | The icon and style of each call control button. See [`buttons`](#buttons).                                                                                                                                                                                                                                                                                                                          |
 | `enabled`                    | `true`  | Whether the on-screen call controls are shown during a call. Set to `false` to hide them and drive calls from the [`menu`](./menu.md) instead. When hiding the controls, be sure to also remove `call` from `menu.auto_hide` so the menu stays visible allowing the call to be controlled. See [Driving calls from the menu](../examples.md?id=driving-calls-from-the-menu) for a complete example. |
-| `lock`                       | `true`  | Whether to lock the rest of the card controls/actions while a call is in progress. Prevents an accidental tap, swipe or action mid-call. Set to `false` to allow interactions regardless of call state.                                                                                                                                                                                             |
+| `lock`                       | `true`  | Whether to lock the rest of the card controls/actions while a call is in progress. Prevents an accidental tap, swipe or action mid-call. Set to `false` to allow interactions regardless of call state. Not applied to an answered call in [`half_duplex`](#half_duplex) microphone mode, which has no end button: changing camera ends it.                                                         |
 | `ringtone`                   |         | The audible chime played while an inbound call (e.g. one started by [`view.triggers.actions.trigger: call`](./view.md?id=trigger-action-configuration)) is ringing. Stops as soon as the call is answered or ended. Manual calls never ring. See [`ringtone`](#ringtone).                                                                                                                           |
 | `unanswered_timeout_seconds` | `60`    | The number of seconds an inbound call may ring unanswered before it is automatically ended. The timer is canceled the moment the call is answered. Set to `0` to disable the timeout.                                                                                                                                                                                                               |
 
@@ -95,6 +95,8 @@ The microphone and mute buttons show whether they are muted through their icon (
 | `end`        | after answering  |
 | `microphone` | after answering  |
 | `mute`       | after answering  |
+
+In [`half_duplex`](#half_duplex) microphone mode, only `microphone` is used after answering (and before any call), for the talk button: its `icon` (`mdi:microphone` by default, red while talking) and its `style`. `end`, `mute` and `in_progress` have no effect there.
 
 Each takes:
 
@@ -133,11 +135,11 @@ live:
       # [...]
 ```
 
-| Option      | Default           | Description                                                                                                                                                                                                                   |
-| ----------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `auto_hide` | `[call, casting]` | The conditions under which the next/previous controls auto-hide: a list of zero or more of `call` (a [two-way audio](../usage/2-way-audio.md) call is active) and `casting` (the card is being cast). Set to `[]` to disable. |
-| `size`      | `48`              | The size of the next/previous controls in pixels. Must be &gt;= `20`.                                                                                                                                                         |
-| `style`     | `chevrons`        | When viewing live cameras, what kind of controls to show to move to the previous/next camera. Acceptable values: `chevrons`, `icons`, `none` .                                                                                |
+| Option      | Default           | Description                                                                                                                                                                                                                                                                                                             |
+| ----------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auto_hide` | `[call, casting]` | The conditions under which the next/previous controls auto-hide: a list of zero or more of `call` (a [two-way audio](../usage/2-way-audio.md) call is active, other than an answered [half-duplex](../usage/2-way-audio.md?id=half-duplex-cameras) one) and `casting` (the card is being cast). Set to `[]` to disable. |
+| `size`      | `48`              | The size of the next/previous controls in pixels. Must be &gt;= `20`.                                                                                                                                                                                                                                                   |
+| `style`     | `chevrons`        | When viewing live cameras, what kind of controls to show to move to the previous/next camera. Acceptable values: `chevrons`, `icons`, `none` .                                                                                                                                                                          |
 
 ### `ptz`
 

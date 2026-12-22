@@ -1,6 +1,7 @@
 import type { ActionConfig } from '../../config/schema/actions/types';
 import { VIEWS_USER_SPECIFIED } from '../../config/schema/common/const';
 import { isAdvancedCameraCardCustomAction } from '../../utils/action';
+import { isShownAsCall } from '../../utils/call';
 import type { CardLockAPI } from '../types';
 import type { LockPolicy } from './types';
 
@@ -42,10 +43,11 @@ export class CallLockPolicy implements LockPolicy {
   }
 
   public isActive(): boolean {
-    if (!this._api.getConfigManager().getConfig()?.live.controls.call.lock) {
-      return false;
-    }
-    return this._api.getCallManager().isActive();
+    const config = this._api.getConfigManager().getConfig();
+    return (
+      !!config?.live.controls.call.lock &&
+      isShownAsCall(this._api.getCallManager().getCall(), config.live.microphone)
+    );
   }
 
   public shouldBlockAction(action: ActionConfig): boolean {

@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { commands } from 'vitest/browser';
+import { afterEach, assert, describe, expect, it } from 'vitest';
+import { commands, userEvent } from 'vitest/browser';
 
 import '../../src/components/call-controls';
 
@@ -184,39 +184,128 @@ describe('AdvancedCameraCardCallControls', () => {
       callActive,
     });
 
-    it('should offer only the talk button before a call', async () => {
+    const getTalkButton = (controls: AdvancedCameraCardCallControls): HTMLElement => {
+      const buttons = deepQueryAll<HTMLElement>(controls, '[role="button"]');
+      expect(buttons).toHaveLength(1);
+      return buttons[0];
+    };
+
+    it.each([
+      ['before a call', false, 'Hold to talk'],
+      ['during a call', true, 'Listening'],
+    ])(
+      'should show a single talk button %s',
+      async (_name: string, callActive: boolean, status: string) => {
+        const controls = await mount({ halfDuplex: createHalfDuplex(callActive) });
+
+        // No call, hang-up or volume button: only the talk button.
+        expect(deepQueryAll(controls, 'ha-icon-button')).toEqual([]);
+        const talk = getTalkButton(controls);
+        expect(talk.querySelector('advanced-camera-card-icon')?.icon?.icon).toBe(
+          'mdi:microphone',
+        );
+        expect(talk.querySelector('#talk-status')?.textContent).toBe(status);
+        expect(talk.getAttribute('aria-pressed')).toBe('false');
+        expect(talk.getAttribute('aria-label')).toBe('Hold to talk');
+      },
+    );
+
+    it('should show the talking state on the talk button', async () => {
+      const controls = await mount({
+        halfDuplex: {
+          ...createHalfDuplex(true),
+          status: { phase: 'talking', remainingSeconds: null },
+        },
+      });
+      controls.microphoneState = { muted: false, connected: true, forbidden: false };
+      await controls.updateComplete;
+
+      const talk = getTalkButton(controls);
+      expect(talk.classList.contains('talking')).toBe(true);
+      expect(talk.getAttribute('aria-pressed')).toBe('true');
+      expect(talk.querySelector('#talk-status')?.textContent).toBe('Talking');
+    });
+
+    it('should use a configured microphone icon and style', async () => {
+      const controls = await mount({
+        halfDuplex: createHalfDuplex(false),
+        buttonsConfig: {
+          microphone: {
+            icon: 'mdi:microphone-settings',
+            style: { color: 'rgb(0, 128, 0)' },
+          },
+        },
+      });
+
+      const talk = getTalkButton(controls);
+      expect(talk.querySelector('advanced-camera-card-icon')?.icon?.icon).toBe(
+        'mdi:microphone-settings',
+      );
+      expect(talk.style.color).toBe('rgb(0, 128, 0)');
+    });
+
+    it('should fill the whole pill with the talk button', async () => {
       const controls = await mount({ halfDuplex: createHalfDuplex(false) });
 
-      expect(getButtonIcons(controls)).toEqual(['mdi:microphone-off']);
-      expect(controls.shadowRoot?.querySelector('[role="status"]')?.textContent).toBe(
-        'Hold to talk',
-      );
+      // Layout sizes, which the pop-in animation's scaling does not change.
+      const panel = deepQueryAll<HTMLElement>(controls, '.panel')[0];
+      const talk = getTalkButton(controls);
+      expect(talk.offsetWidth).toBe(panel.clientWidth);
+      expect(talk.offsetHeight).toBe(panel.clientHeight);
     });
 
-    it('should add the end and mute buttons during a call', async () => {
-      const controls = await mount({ halfDuplex: createHalfDuplex(true) });
-
-      expect(getButtonIcons(controls)).toEqual([
-        'mdi:phone-hangup',
-        'mdi:microphone-off',
-        'mdi:volume-off',
-      ]);
-      expect(controls.shadowRoot?.querySelector('[role="status"]')?.textContent).toBe(
-        'Listening',
-      );
-    });
-
-    it('should talk while the talk button is held', async () => {
+    it('should talk while any part of the talk button is held', async () => {
       const controls = await mount({ halfDuplex: createHalfDuplex(false) });
       const actions: unknown[] = [];
       controls.addEventListener(
         'advanced-camera-card:action:execution-request',
         (ev: Event) => actions.push((ev as CustomEvent).detail.actions),
       );
-      const talk = deepQueryAll(controls, 'ha-icon-button')[0];
+      const status = getTalkButton(controls).querySelector('#talk-status');
+      assert(status);
 
-      talk.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-      talk.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      status.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      status.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+
+      expect(actions).toEqual([
+        expect.objectContaining({ advanced_camera_card_action: 'microphone_unmute' }),
+        expect.objectContaining({ advanced_camera_card_action: 'microphone_mute' }),
+      ]);
+    });
+
+    it('should act once on an Enter key press', async () => {
+      const controls = await mount({
+        halfDuplex: { ...createHalfDuplex(true), type: 'toggle' },
+      });
+      const actions: unknown[] = [];
+      controls.addEventListener(
+        'advanced-camera-card:action:execution-request',
+        (ev: Event) => actions.push((ev as CustomEvent).detail.actions),
+      );
+      const talk = getTalkButton(controls);
+
+      talk.focus();
+      await userEvent.keyboard('{Enter}');
+
+      expect(actions).toEqual([
+        expect.objectContaining({ advanced_camera_card_action: 'microphone_unmute' }),
+      ]);
+    });
+
+    it('should talk on one press and stop on the next with a toggle button', async () => {
+      const controls = await mount({
+        halfDuplex: { ...createHalfDuplex(true), type: 'toggle' },
+      });
+      const actions: unknown[] = [];
+      controls.addEventListener(
+        'advanced-camera-card:action:execution-request',
+        (ev: Event) => actions.push((ev as CustomEvent).detail.actions),
+      );
+
+      getTalkButton(controls).click();
+      controls.microphoneState = { muted: false, connected: true, forbidden: false };
+      await controls.updateComplete;
+      getTalkButton(controls).click();
 
       expect(actions).toEqual([
         expect.objectContaining({ advanced_camera_card_action: 'microphone_unmute' }),

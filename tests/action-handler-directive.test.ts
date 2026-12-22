@@ -89,6 +89,17 @@ describe('ActionHandler', () => {
       });
     });
 
+    it('should not re-register listeners on re-bind without options', () => {
+      const handler = getActionHandler();
+      const element = document.createElement('div');
+
+      handler.bind(element);
+      handler.bind(element);
+      dispatchPointerClick(element);
+
+      expect(fireHASSEvent).toHaveBeenCalledTimes(1);
+    });
+
     it('should suppress contextmenu default behavior', () => {
       const element = createBoundElement();
       const ev = new MouseEvent('contextmenu', {
